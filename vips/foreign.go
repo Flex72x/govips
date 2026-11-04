@@ -4,6 +4,7 @@ package vips
 import "C"
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -247,27 +248,43 @@ func isWEBP(buf []byte) bool {
 
 // https://github.com/strukturag/libheif/blob/master/libheif/heif.cc
 var ftyp = []byte("ftyp")
-var heic = []byte("heic")
-var heix = []byte("heix")
-var heim = []byte("heim")
-var heis = []byte("heis")
-var mif1 = []byte("mif1")
-var msf1 = []byte("msf1")
 var avif = []byte("avif")
 var avis = []byte("avis")
 
+// heifBrands are the ftyp brands libheif reads. A file may declare any of them as
+// a compatible brand under a major brand of its own (iso8, MiHB, ...).
+var heifBrands = [][]byte{
+	[]byte("heic"), []byte("heix"), []byte("hevc"), []byte("hevx"),
+	[]byte("heim"), []byte("heis"), []byte("hevm"), []byte("hevs"),
+	[]byte("mif1"), []byte("mif2"), []byte("mif3"), []byte("msf1"),
+	avif, avis,
+}
+
+func hasFtypBrand(buf []byte, brands ...[]byte) bool {
+	if len(buf) < 12 || !bytes.Equal(buf[4:8], ftyp) {
+		return false
+	}
+	end := min(int(binary.BigEndian.Uint32(buf[:4])), len(buf))
+	for offset := 8; offset+4 <= end; offset += 4 {
+		// Offset 12 holds the minor version, not a brand.
+		if offset == 12 {
+			continue
+		}
+		for _, brand := range brands {
+			if bytes.Equal(buf[offset:offset+4], brand) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func isHEIF(buf []byte) bool {
-	return bytes.Equal(buf[4:8], ftyp) && (bytes.Equal(buf[8:12], heic) ||
-		bytes.Equal(buf[8:12], heix) ||
-		bytes.Equal(buf[8:12], heim) ||
-		bytes.Equal(buf[8:12], heis) ||
-		bytes.Equal(buf[8:12], mif1) ||
-		bytes.Equal(buf[8:12], msf1)) ||
-		isAVIF(buf)
+	return hasFtypBrand(buf, heifBrands...) || isAVIF(buf)
 }
 
 func isAVIF(buf []byte) bool {
-	return bytes.Equal(buf[4:8], ftyp) &&
+	return len(buf) >= 12 && bytes.Equal(buf[4:8], ftyp) &&
 		(bytes.Equal(buf[8:12], avif) || bytes.Equal(buf[8:12], avis))
 }
 

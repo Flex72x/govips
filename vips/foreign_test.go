@@ -243,3 +243,23 @@ func TestIsPDF(t *testing.T) {
 		assert.False(t, isPDF(buf))
 	})
 }
+
+func Test_DetermineImageType__HEIF_Brands(t *testing.T) {
+	box := func(brands ...string) []byte {
+		out := []byte{0, 0, 0, byte(8 + 4*len(brands)), 'f', 't', 'y', 'p'}
+		for _, brand := range brands {
+			out = append(out, brand...)
+		}
+		return append(out, make([]byte, 32)...)
+	}
+	for _, brands := range [][]string{
+		{"heic", "\x00\x00\x00\x00", "mif1"},
+		{"hevc", "\x00\x00\x00\x00", "msf1"},
+		{"mif2", "\x00\x00\x00\x00"},
+		{"iso8", "\x00\x00\x00\x00", "mif1", "heic"},
+	} {
+		assert.Equal(t, ImageTypeHEIF, DetermineImageType(box(brands...)), brands)
+	}
+	// A minor version is not a brand, and a video is not an image.
+	assert.Equal(t, ImageTypeUnknown, DetermineImageType(box("isom", "heic", "mp42")))
+}

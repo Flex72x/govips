@@ -124,6 +124,7 @@ int set_webpload_options(VipsOperation *operation, LoadParams *params) {
 }
 
 int set_tiffload_options(VipsOperation *operation, LoadParams *params) {
+  MAYBE_SET_BOOL(operation, params->svgUnlimited, "unlimited");
   MAYBE_SET_BOOL(operation, params->autorotate, "autorotate");
   MAYBE_SET_INT(operation, params->page, "page");
   MAYBE_SET_INT(operation, params->n, "n");
@@ -154,6 +155,7 @@ int set_svgload_options(VipsOperation *operation, LoadParams *params) {
 }
 
 int set_heifload_options(VipsOperation *operation, LoadParams *params) {
+  MAYBE_SET_BOOL(operation, params->svgUnlimited, "unlimited");
   MAYBE_SET_BOOL(operation, params->autorotate, "autorotate");
   MAYBE_SET_BOOL(operation, params->heifThumbnail, "thumbnail");
   MAYBE_SET_INT(operation, params->page, "page");
