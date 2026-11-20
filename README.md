@@ -239,6 +239,10 @@ if err != nil {
 os.WriteFile("rotated.jpg", buf, 0644)
 ```
 
+For a multi-page image, transforms work on the frames actually loaded. Vertical
+flip and 180° rotation preserve frame order; resize and zoom preserve the stacked
+frame boundaries. `Pages()` still reports the page count of the source file.
+
 ### 8. Adjust brightness, saturation, and hue
 
 `Modulate` works in the LCH color space. Brightness and saturation are multipliers (1.0 = no change), hue is an angle shift in degrees.
