@@ -2192,7 +2192,7 @@ func TestRotate_AllAngles(t *testing.T) {
 func TestRotate_Animated(t *testing.T) {
 	require.NoError(t, Startup(nil))
 
-	// Load all pages so Rotate's Grid call works
+	// Load all pages
 	params := NewImportParams()
 	params.NumPages.Set(-1)
 	img, err := LoadImageFromFile(resources+"gif-animated.gif", params)
@@ -2209,6 +2209,146 @@ func TestRotate_Animated(t *testing.T) {
 	// Width/height should swap per page
 	assert.Equal(t, origPageH, img.Width())
 	assert.Equal(t, origW, img.PageHeight())
+}
+
+// Transforms on a fully loaded animation must act on each frame and keep the
+// frame order (#554). Each case maps an input pixel (page, x, y) to where the
+// transform should put it; nil means only the geometry is checked.
+func TestAnimated_TransformsKeepFrames(t *testing.T) {
+	require.NoError(t, Startup(nil))
+
+	const scale = 0.3
+	cases := []struct {
+		name   string
+		apply  func(img *ImageRef) error
+		pageW  func(w, h int) int
+		pageH  func(w, h int) int
+		mapPix func(w, h, x, y int) (int, int)
+	}{
+		{
+			name:  "rotate 180",
+			apply: func(img *ImageRef) error { return img.Rotate(Angle180) },
+			pageW: func(w, h int) int { return w },
+			pageH: func(w, h int) int { return h },
+			mapPix: func(w, h, x, y int) (int, int) {
+				return w - 1 - x, h - 1 - y
+			},
+		},
+		{
+			name:  "flip vertical",
+			apply: func(img *ImageRef) error { return img.Flip(DirectionVertical) },
+			pageW: func(w, h int) int { return w },
+			pageH: func(w, h int) int { return h },
+			mapPix: func(w, h, x, y int) (int, int) {
+				return x, h - 1 - y
+			},
+		},
+		{
+			name:  "zoom",
+			apply: func(img *ImageRef) error { return img.Zoom(2, 3) },
+			pageW: func(w, h int) int { return 2 * w },
+			pageH: func(w, h int) int { return 3 * h },
+			mapPix: func(w, h, x, y int) (int, int) {
+				return 2 * x, 3 * y
+			},
+		},
+		{
+			// 128 * 0.3 = 38.4 rows per frame: the strip must be resized so
+			// every frame gets exactly 38 rows rather than one 307-row frame.
+			name:  "resize",
+			apply: func(img *ImageRef) error { return img.Resize(scale, KernelLanczos3) },
+			pageW: func(w, h int) int { return int(math.Round(float64(w) * scale)) },
+			pageH: func(w, h int) int { return int(math.Round(float64(h) * scale)) },
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			params := NewImportParams()
+			params.NumPages.Set(-1)
+			img, err := LoadImageFromFile(resources+"gif-animated.gif", params)
+			require.NoError(t, err)
+			defer img.Close()
+
+			w, pageH := img.Width(), img.PageHeight()
+			frames := img.Height() / pageH
+			require.Greater(t, frames, 1)
+			require.NotEqual(t, 0, (pageH*3)%10, "fixture must not scale to a whole number of rows")
+
+			type key struct{ page, x, y int }
+			want := map[key][]float64{}
+			if c.mapPix != nil {
+				for page := 0; page < frames; page++ {
+					for _, p := range [][2]int{{0, 0}, {w - 1, 0}, {0, pageH - 1}, {w / 3, pageH / 2}} {
+						v, err := img.GetPoint(p[0], page*pageH+p[1])
+						require.NoError(t, err)
+						want[key{page, p[0], p[1]}] = v
+					}
+				}
+			}
+
+			require.NoError(t, c.apply(img))
+
+			newPageH := c.pageH(w, pageH)
+			assert.Equal(t, c.pageW(w, pageH), img.Width())
+			assert.Equal(t, newPageH, img.PageHeight())
+			assert.Equal(t, frames*newPageH, img.Height(), "every frame must keep %d rows", newPageH)
+
+			for k, v := range want {
+				nx, ny := c.mapPix(w, pageH, k.x, k.y)
+				got, err := img.GetPoint(nx, k.page*newPageH+ny)
+				require.NoError(t, err)
+				assert.Equal(t, v, got, "page %d, pixel %d,%d", k.page, k.x, k.y)
+			}
+		})
+	}
+}
+
+// Pages() counts the pages in the file, so Rotate must not assume they are all loaded.
+func TestRotate_LoadedPages(t *testing.T) {
+	require.NoError(t, Startup(nil))
+
+	for _, numPages := range []int{1, 2, -1} {
+		for _, angle := range []Angle{Angle90, Angle270} {
+			t.Run(fmt.Sprintf("NumPages%d_Angle%d", numPages, int(angle)*90), func(t *testing.T) {
+				params := NewImportParams()
+				params.NumPages.Set(numPages)
+				img, err := LoadImageFromFile(resources+"gif-animated.gif", params)
+				require.NoError(t, err)
+				defer img.Close()
+				filePages := img.Pages()
+				require.Greater(t, filePages, 1)
+
+				w, pageH := img.Width(), img.PageHeight()
+				loaded := img.Height() / pageH
+				want := map[[3]int][]float64{}
+				for page := 0; page < loaded; page++ {
+					for _, p := range [][2]int{{0, 0}, {w - 1, 0}, {0, pageH - 1}, {w / 3, pageH / 2}} {
+						v, err := img.GetPoint(p[0], page*pageH+p[1])
+						require.NoError(t, err)
+						want[[3]int{page, p[0], p[1]}] = v
+					}
+				}
+
+				require.NoError(t, img.Rotate(angle))
+
+				assert.Equal(t, pageH, img.Width())
+				assert.Equal(t, loaded*w, img.Height())
+				assert.Equal(t, w, img.PageHeight())
+				assert.Equal(t, filePages, img.Pages())
+				for k, v := range want {
+					page, x, y := k[0], k[1], k[2]
+					nx, ny := pageH-1-y, x
+					if angle == Angle270 {
+						nx, ny = y, w-1-x
+					}
+					got, err := img.GetPoint(nx, page*w+ny)
+					require.NoError(t, err)
+					assert.Equal(t, v, got, "page %d, pixel %d,%d", page, x, y)
+				}
+			})
+		}
+	}
 }
 
 func TestPixelate(t *testing.T) {

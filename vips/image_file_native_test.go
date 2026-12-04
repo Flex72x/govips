@@ -47,6 +47,9 @@ func nativeFileFixture(t *testing.T, format string) []byte {
 func TestNativeFileLoadParity(t *testing.T) {
 	for _, format := range []string{"png", "jpeg", "gif", "svg"} {
 		t.Run(format, func(t *testing.T) {
+			if format == "svg" && !IsTypeSupported(ImageTypeSVG) {
+				t.Skip("libvips was built without its optional SVG loader")
+			}
 			source := nativeFileFixture(t, format)
 			// Wrong extension and literal bracket syntax must not change decoding.
 			path := filepath.Join(t.TempDir(), "upload[page=99].wrong")

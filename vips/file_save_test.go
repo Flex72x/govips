@@ -59,6 +59,33 @@ func TestSaveToFileTiffOptionsAndLiteralFilename(t *testing.T) {
 	}
 }
 
+func TestSaveToFileTiffKeepOverridesStrip(t *testing.T) {
+	if !keepSupported() {
+		t.Skipf("keep requires libvips 8.15+, found %s", Version)
+	}
+	image := loadKeepSource(t)
+	defer image.Close()
+	params := NewTiffExportParams()
+	params.StripMetadata = true
+	params.Keep = ForeignKeepIcc
+	path := filepath.Join(t.TempDir(), "output.tif")
+	if err := image.SaveToFileTiff(path, params); err != nil {
+		t.Fatal(err)
+	}
+	buffer, _, err := image.ExportTiff(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := readKeepMeta(t, buffer)
+	if got := readKeepMeta(t, file); !want.ICC || got != want {
+		t.Fatalf("TIFF file metadata = %+v, want %+v with ICC retained", got, want)
+	}
+}
+
 func TestMaterializeNativeFileDetachesSourceAndUsesScratch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source.png")
 	if err := os.WriteFile(path, nativeFileFixture(t, "png"), 0600); err != nil {

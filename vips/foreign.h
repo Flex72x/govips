@@ -84,6 +84,10 @@ typedef struct SaveParams {
   size_t outputLen;
 
   BOOL stripMetadata;
+  // libvips "keep" flags (VipsForeignKeep, 8.15+). Plain int so the header
+  // still compiles against libvips 8.14; only applied when keepSet.
+  int keep;
+  BOOL keepSet;
   int quality;
   BOOL interlace;
 
@@ -167,6 +171,9 @@ int set_pdfload_options(VipsOperation *operation, LoadParams *params);
 int set_jp2kload_options(VipsOperation *operation, LoadParams *params);
 int set_jxlload_options(VipsOperation *operation, LoadParams *params);
 int set_magickload_options(VipsOperation *operation, LoadParams *params);
+typedef int (*SetSaveOptionsFn)(VipsOperation *operation, SaveParams *params);
+int set_save_options(VipsOperation *operation, SaveParams *params,
+                     SetSaveOptionsFn setSaveOptions);
 int set_jpegsave_options(VipsOperation *operation, SaveParams *params);
 int set_pngsave_options(VipsOperation *operation, SaveParams *params);
 int set_webpsave_options(VipsOperation *operation, SaveParams *params);

@@ -29,9 +29,12 @@ func (r *ImageRef) SaveToFileTiff(filename string, params *TiffExportParams) err
 	if r.image == nil {
 		return errors.New("attempt to save a closed ImageRef")
 	}
+	saveParams, err := newSaveParamsTIFF(r.image, *params)
+	if err != nil {
+		return err
+	}
 	path := C.CString(filename)
 	defer C.free(unsafe.Pointer(path))
-	saveParams := newSaveParamsTIFF(r.image, *params)
 	incOpCounter("save_tiff_file")
 	if C.save_tiff_to_file(&saveParams, path) != 0 {
 		err := handleVipsError()

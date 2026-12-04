@@ -227,7 +227,17 @@ int load_input(const char *loader, const char *filename, void *buf, size_t len,
   return 0;
 }
 
-typedef int (*SetSaveOptionsFn)(VipsOperation *operation, SaveParams *params);
+int set_save_options(VipsOperation *operation, SaveParams *params,
+                     SetSaveOptionsFn setSaveOptions) {
+  if (setSaveOptions(operation, params)) {
+    return 1;
+  }
+  // Apply metadata retention after the format setter, so keep overrides strip.
+  if (params->keepSet) {
+    return vips_object_set(VIPS_OBJECT(operation), "keep", params->keep, NULL);
+  }
+  return 0;
+}
 
 int save_buffer(const char *operationName, SaveParams *params,
                 SetSaveOptionsFn setSaveOptions) {
@@ -237,11 +247,8 @@ int save_buffer(const char *operationName, SaveParams *params,
     return 1;
   }
 
-  if (vips_object_set(VIPS_OBJECT(operation), "in", params->inputImage, NULL)) {
-    return 1;
-  }
-
-  if (setSaveOptions(operation, params)) {
+  if (vips_object_set(VIPS_OBJECT(operation), "in", params->inputImage, NULL) ||
+      set_save_options(operation, params, setSaveOptions)) {
     g_object_unref(operation);
     return 1;
   }
@@ -316,11 +323,23 @@ int set_webpsave_options(VipsOperation *operation, SaveParams *params) {
                       "lossless", params->webpLossless,
                       "near_lossless", params->webpNearLossless,
                       "reduction_effort", params->webpReductionEffort,
-                      "profile", params->webpIccProfile ? params->webpIccProfile : "none",
                       "min_size", params->webpMinSize,
                       "kmin", params->webpKMin,
                       "kmax", params->webpKMax,
                       NULL);
+
+  // Only pass a profile the caller chose; leaving "profile" unset lets
+  // strip/keep decide about the source image's own ICC, as for the other
+  // savers. With StripMetadata and no Keep, still pass "none": webpsave in
+  // libvips 8.14.0-8.14.1 ignores "strip" (a shadowed field, fixed in
+  // 8.14.2), and "none" is what keeps the ICC out there. Elsewhere strip
+  // already drops it.
+  if (!ret && params->webpIccProfile) {
+    ret = vips_object_set(VIPS_OBJECT(operation), "profile",
+                          params->webpIccProfile, NULL);
+  } else if (!ret && params->stripMetadata && !params->keepSet) {
+    ret = vips_object_set(VIPS_OBJECT(operation), "profile", "none", NULL);
+  }
 
   if (!ret && params->quality) {
     ret = vips_object_set(VIPS_OBJECT(operation), "Q", params->quality, NULL);
@@ -564,6 +583,8 @@ static SaveParams defaultSaveParams = {
     .interlace = FALSE,
     .quality = 0,
     .stripMetadata = FALSE,
+    .keep = 0,
+    .keepSet = FALSE,
 
     .jpegOptimizeCoding = FALSE,
     .jpegSubsample = VIPS_FOREIGN_SUBSAMPLE_ON,

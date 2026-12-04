@@ -221,8 +221,6 @@ int write_image_to_disc(VipsImage *in, const char *path, VipsImage **out) {
   return 0;
 }
 
-typedef int (*SetSaveOptionsFn)(VipsOperation *operation, SaveParams *params);
-
 static int save_target(const char *operationName, SaveParams *params,
                        VipsTargetCustom *target,
                        SetSaveOptionsFn setSaveOptions) {
@@ -232,12 +230,8 @@ static int save_target(const char *operationName, SaveParams *params,
   }
 
   if (vips_object_set(VIPS_OBJECT(operation), "in", params->inputImage,
-                      "target", target, NULL)) {
-    g_object_unref(operation);
-    return 1;
-  }
-
-  if (setSaveOptions(operation, params)) {
+                      "target", target, NULL) ||
+      set_save_options(operation, params, setSaveOptions)) {
     g_object_unref(operation);
     return 1;
   }
@@ -295,7 +289,7 @@ int save_tiff_to_file(SaveParams *params, const char *filename) {
   }
   if (vips_object_set(VIPS_OBJECT(operation), "in", params->inputImage,
                       "filename", filename, NULL) ||
-      set_tiffsave_options(operation, params)) {
+      set_save_options(operation, params, set_tiffsave_options)) {
     g_object_unref(operation);
     return 1;
   }
