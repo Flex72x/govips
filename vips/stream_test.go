@@ -524,9 +524,7 @@ func TestSaveToWriterTyped_ByteIdenticalToExport(t *testing.T) {
 }
 
 // TestSaveToWriterTyped_KeepByteIdenticalToExport checks that Keep is
-// applied identically on the streaming and buffer paths. It deliberately
-// avoids OptimizeICCProfile: only ExportWebp injects the optimized
-// profile, a pre-existing asymmetry outside this test's scope.
+// applied identically on the streaming and buffer paths.
 func TestSaveToWriterTyped_KeepByteIdenticalToExport(t *testing.T) {
 	require.NoError(t, Startup(nil))
 	if !keepSupported() {

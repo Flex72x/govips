@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -380,9 +381,82 @@ func TestExportWebp_KeepsSourceICC(t *testing.T) {
 	assertNoNewImageRefs(t, before)
 }
 
-// When Keep is set it alone decides whether ICC is written; the profile
-// source (IccProfile for SaveToWriterWebp, OptimizeICCProfile for
-// ExportWebp; a pre-existing asymmetry) only chooses which profile.
+func TestWebpStreamingRetainsOptimizedICCProfile(t *testing.T) {
+	require.NoError(t, Startup(nil))
+	image := loadKeepSource(t)
+	defer image.Close()
+	require.NoError(t, image.OptimizeICCProfile())
+
+	p := NewWebpExportParams()
+	p.StripMetadata = true
+	buf, _, err := image.ExportWebp(p)
+	require.NoError(t, err)
+	encoded, err := NewImageFromBuffer(buf)
+	require.NoError(t, err)
+	defer encoded.Close()
+	optimizedProfile, err := os.ReadFile(image.optimizedIccProfile)
+	require.NoError(t, err)
+	require.Equal(t, optimizedProfile, encoded.GetICCProfile())
+
+	var stream bytes.Buffer
+	require.NoError(t, image.SaveToWriterWebp(&stream, p))
+	assert.True(t, bytes.Equal(buf, stream.Bytes()), "typed streaming must retain the optimized ICC profile")
+
+	generic := &ExportParams{Format: ImageTypeWEBP, Quality: p.Quality, StripMetadata: true}
+	buf, _, err = image.Export(generic)
+	require.NoError(t, err)
+	stream.Reset()
+	require.NoError(t, image.SaveToWriter(&stream, ImageTypeWEBP, generic))
+	assert.True(t, bytes.Equal(buf, stream.Bytes()), "generic streaming must retain the optimized ICC profile")
+}
+
+func TestWebpExplicitICCProfileCompatibility(t *testing.T) {
+	require.NoError(t, Startup(nil))
+	image := loadKeepSource(t)
+	defer image.Close()
+	require.NoError(t, image.OptimizeICCProfile())
+
+	p := NewWebpExportParams()
+	p.StripMetadata = true
+	p.IccProfile = resources + "sRGB.icc"
+	explicitProfile, err := os.ReadFile(p.IccProfile)
+	require.NoError(t, err)
+	optimizedProfile, err := os.ReadFile(image.optimizedIccProfile)
+	require.NoError(t, err)
+	require.NotEqual(t, optimizedProfile, explicitProfile)
+
+	reloadICC := func(data []byte) []byte {
+		t.Helper()
+		img, err := NewImageFromBuffer(data)
+		require.NoError(t, err)
+		defer img.Close()
+		return img.GetICCProfile()
+	}
+	buf, _, err := image.ExportWebp(p)
+	require.NoError(t, err)
+	assert.Equal(t, optimizedProfile, reloadICC(buf))
+
+	var stream bytes.Buffer
+	require.NoError(t, image.SaveToWriterWebp(&stream, p))
+	assert.Equal(t, explicitProfile, reloadICC(stream.Bytes()))
+
+	p.IccProfile = filepath.Join(t.TempDir(), "missing.icc")
+	buf, _, err = image.ExportWebp(p)
+	require.NoError(t, err)
+	assert.Equal(t, optimizedProfile, reloadICC(buf))
+	err = image.SaveToWriterWebp(io.Discard, p)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing.icc")
+
+	if keepSupported() {
+		p.Keep = ForeignKeepNone
+		stream.Reset()
+		require.NoError(t, image.SaveToWriterWebp(&stream, p))
+		assert.Empty(t, reloadICC(stream.Bytes()))
+	}
+}
+
+// An explicit Keep determines whether the selected ICC profile is written.
 func TestExportKeep_WebpProfilePrecedence(t *testing.T) {
 	require.NoError(t, Startup(nil))
 	if !keepSupported() {

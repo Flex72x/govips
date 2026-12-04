@@ -587,7 +587,7 @@ func vipsSavePNGToBuffer(in *C.VipsImage, params PngExportParams) ([]byte, error
 // profile C string, if one was allocated. Both the buffer and streaming
 // WebP savers go through here, so the TargetSize version guard covers
 // both paths.
-func newSaveParamsWebP(in *C.VipsImage, params WebpExportParams) (C.struct_SaveParams, func(), error) {
+func newSaveParamsWebP(in *C.VipsImage, params WebpExportParams, optimizedICCProfile string) (C.struct_SaveParams, func(), error) {
 	noop := func() {}
 	p := C.create_save_params(C.WEBP)
 	p.inputImage = in
@@ -616,6 +616,9 @@ func newSaveParamsWebP(in *C.VipsImage, params WebpExportParams) (C.struct_SaveP
 	}
 
 	iccProfile := params.IccProfile
+	if iccProfile == "" {
+		iccProfile = optimizedICCProfile
+	}
 	if p.keepSet != 0 && ForeignKeep(p.keep)&ForeignKeepIcc == 0 {
 		// An explicit Keep without ICC wins over any profile: libvips
 		// would otherwise embed a supplied profile regardless of keep.
@@ -631,10 +634,12 @@ func newSaveParamsWebP(in *C.VipsImage, params WebpExportParams) (C.struct_SaveP
 	return p, cleanup, nil
 }
 
-func vipsSaveWebPToBuffer(in *C.VipsImage, params WebpExportParams) ([]byte, error) {
+func vipsSaveWebPToBuffer(in *C.VipsImage, params WebpExportParams, optimizedICCProfile string) ([]byte, error) {
 	incOpCounter("save_webp_buffer")
 
-	p, cleanup, err := newSaveParamsWebP(in, params)
+	// Buffered WebP export historically ignores the caller's profile path.
+	params.IccProfile = ""
+	p, cleanup, err := newSaveParamsWebP(in, params, optimizedICCProfile)
 	if err != nil {
 		return nil, err
 	}

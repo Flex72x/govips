@@ -628,7 +628,7 @@ func (r *ImageRef) Materialize() error {
 // SaveToWriterHeif, SaveToWriterGif).
 func (r *ImageRef) SaveToWriter(w io.Writer, format ImageType, params *ExportParams) error {
 	return r.saveToWriter(w, format, func(in *C.VipsImage) (C.struct_SaveParams, func(), error) {
-		return streamSaveParams(in, format, params)
+		return streamSaveParams(in, format, params, r.optimizedIccProfile)
 	})
 }
 
@@ -664,14 +664,14 @@ func (r *ImageRef) SaveToWriterPng(w io.Writer, params *PngExportParams) error {
 // SaveToWriterWebp streams the image to w as WebP with the full set of
 // WebP export options (NearLossless, IccProfile, TargetSize, ...).
 // Behaves like SaveToWriter; params may be nil for defaults. Output is
-// byte-identical to ExportWebp.
+// byte-identical to ExportWebp when IccProfile is unset.
 func (r *ImageRef) SaveToWriterWebp(w io.Writer, params *WebpExportParams) error {
 	if params == nil {
 		params = NewWebpExportParams()
 	}
 	p := *params
 	return r.saveToWriter(w, ImageTypeWEBP, func(in *C.VipsImage) (C.struct_SaveParams, func(), error) {
-		return newSaveParamsWebP(in, p)
+		return newSaveParamsWebP(in, p, r.optimizedIccProfile)
 	})
 }
 
@@ -827,7 +827,7 @@ func (r *ImageRef) saveToWriter(w io.Writer, format ImageType, buildParams func(
 // Export* buffer savers, so streaming output stays byte-identical to the
 // buffer path. The returned cleanup must be called after the save
 // completes.
-func streamSaveParams(in *C.VipsImage, format ImageType, params *ExportParams) (C.struct_SaveParams, func(), error) {
+func streamSaveParams(in *C.VipsImage, format ImageType, params *ExportParams, optimizedICCProfile string) (C.struct_SaveParams, func(), error) {
 	noop := func() {}
 
 	switch format {
@@ -838,7 +838,7 @@ func streamSaveParams(in *C.VipsImage, format ImageType, params *ExportParams) (
 		p, err := newSaveParamsPNG(in, *pngParamsFromExport(params))
 		return p, noop, err
 	case ImageTypeWEBP:
-		return newSaveParamsWebP(in, *webpParamsFromExport(params))
+		return newSaveParamsWebP(in, *webpParamsFromExport(params), optimizedICCProfile)
 	case ImageTypeHEIF:
 		p, err := newSaveParamsHEIF(in, *heifParamsFromExport(params))
 		return p, noop, err

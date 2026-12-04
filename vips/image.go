@@ -315,10 +315,12 @@ type WebpExportParams struct {
 	Lossless        bool
 	NearLossless    bool
 	ReductionEffort int
-	IccProfile      string
-	MinSize         bool
-	MinKeyFrames    int
-	MaxKeyFrames    int
+	// IccProfile overrides the optimized or embedded profile for
+	// SaveToWriterWebp. ExportWebp ignores the supplied path.
+	IccProfile   string
+	MinSize      bool
+	MinKeyFrames int
+	MaxKeyFrames int
 	// TargetSize is the desired output size in bytes (libvips's webpsave
 	// "target_size" option, passed straight through to libwebp's own
 	// WebPConfig.target_size). When set (> 0), it takes precedence over
@@ -334,16 +336,10 @@ type WebpExportParams struct {
 	// Keep selects which metadata to retain (libvips's "keep" option; see
 	// ForeignKeep). The zero value leaves it unset, so StripMetadata decides,
 	// as for the other formats: the source image's ICC profile is kept
-	// unless StripMetadata is set. A profile from IccProfile or
-	// OptimizeICCProfile replaces the source profile and is embedded even
-	// when StripMetadata is set. When set, Keep takes precedence over
-	// StripMetadata, and it
-	// alone decides whether an ICC profile is written: without
-	// ForeignKeepIcc no profile is embedded, whatever its source. With
-	// ForeignKeepIcc, the embedded profile is the one the path already
-	// chooses: ExportWebp uses the profile picked by OptimizeICCProfile
-	// (and ignores IccProfile, as before), while SaveToWriterWebp uses
-	// IccProfile. With neither, the source image's profile is kept.
+	// unless StripMetadata is set. A profile selected by OptimizeICCProfile
+	// or an IccProfile override is embedded even when StripMetadata is set.
+	// An explicit Keep takes precedence over StripMetadata and omits the ICC
+	// profile unless ForeignKeepIcc is included.
 	// Requires libvips 8.15+; saving returns an error if Keep is set on an
 	// older libvips.
 	Keep ForeignKeep
